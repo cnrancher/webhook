@@ -1,7 +1,11 @@
 # ===============
 # Build Stage
+#
+# Base for the test, validate and integration stages (never shipped). Uses
+# rancher/ci-image per RFD 0070: it bundles golangci-lint and the CLI tools
+# those stages need, which the minimal appco-go image lacks.
 # ===============
-FROM --platform=$BUILDPLATFORM rancher/hardened-build-base:v1.26.10b1@sha256:26dcc4246e80d6d4604ecd6bad835628940cdde68b5543dd3b02cbee962e92d5 AS build
+FROM --platform=$BUILDPLATFORM ghcr.io/rancher/ci-image/go1.26:1.26.11 AS build
 
 # Set up build cache
 ENV GOMODCACHE=/root/.cache/go/modcache
@@ -28,14 +32,31 @@ RUN --mount=type=secret,id=token \
 
 # ===============
 # Webhook Binary Build Stage
+#
+# The shipped binary is built with registry.suse.com/rancher/appco-go per
+# RFD 0070. appco-go is a minimal Go toolchain and has no git, so it cannot
+# fetch the private modules replaced in go.mod (cnrancher/pandaria and the
+# cnrancher operators). Those are downloaded in the `build` stage, which has
+# git and the GitHub token; this stage only compiles against that cache.
+# GOMODCACHE stays outside /root/.cache so the build-cache mount does not hide it.
 # ===============
-FROM --platform=$BUILDPLATFORM build AS webhook-build
+FROM --platform=$BUILDPLATFORM registry.suse.com/rancher/appco-go:1.26.11 AS webhook-build
+ENV GOMODCACHE=/go/pkg/mod
+ENV GOCACHE=/root/.cache/go/cache
+ENV CGO_ENABLED=0
+WORKDIR /src
+ARG VERSION
+ARG COMMIT
+ARG LINKFLAGS="-extldflags -static -s"
+ARG LDFLAGS="-X main.Version=${VERSION} -X main.GitCommit=${COMMIT} ${LINKFLAGS}"
 ARG TARGETOS
 ARG TARGETARCH
-# Copy source and build the webhook binary
+COPY --from=build /root/.cache/go/modcache /go/pkg/mod
+COPY go.mod go.sum ./
 COPY pkg/ pkg/
 COPY main.go ./
-RUN --mount=type=cache,target=/root/.cache,id=rancher GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -ldflags "${LDFLAGS}" -o /dist/webhook .
+RUN --mount=type=cache,target=/root/.cache/go/cache,id=rancher \
+    GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -ldflags "${LDFLAGS}" -o /dist/webhook .
 
 # ===============
 # Binary Stage (for extracting the main binary)
@@ -55,26 +76,6 @@ RUN cat coverage.out | awk 'BEGIN {cov=0; stat=0;} $3!="" { cov+=($3==1?$2:0); s
 # Validate Stage
 # ===============
 FROM build AS validate
-# renovate: datasource=github-releases depName=golangci/golangci-lint
-ARG GOLANGCI_LINT_VERSION=2.12.2
-# renovate: datasource=github-release-attachments depName=golangci/golangci-lint digestVersion=v2.12.2
-ARG GOLANGCI_LINT_SUM_amd64=8df580d2670fed8fa984aac0507099af8df275e665215f5c7a2ae3943893a553
-# renovate: datasource=github-release-attachments depName=golangci/golangci-lint digestVersion=v2.12.2
-ARG GOLANGCI_LINT_SUM_arm64=44cd40a8c76c86755375adfeea52cfd3533cb43d7bd647771e0ae065e166df3a
-RUN set -e; \
-    ARCH=$(uname -m | sed -e 's/x86_64/amd64/' -e 's/aarch64/arm64/'); \
-    TARBALL="golangci-lint-${GOLANGCI_LINT_VERSION}-linux-${ARCH}.tar.gz"; \
-    URL="https://github.com/golangci/golangci-lint/releases/download/v${GOLANGCI_LINT_VERSION}/${TARBALL}"; \
-    case "${ARCH}" in \
-      amd64) SUM="${GOLANGCI_LINT_SUM_amd64}" ;; \
-      arm64) SUM="${GOLANGCI_LINT_SUM_arm64}" ;; \
-      *) echo "Unsupported arch: ${ARCH}" >&2; exit 1 ;; \
-    esac; \
-    curl -sSfL -o "/tmp/${TARBALL}" "${URL}"; \
-    echo "${SUM}  /tmp/${TARBALL}" | sha256sum --check; \
-    tar -xzf "/tmp/${TARBALL}" -C /tmp "golangci-lint-${GOLANGCI_LINT_VERSION}-linux-${ARCH}/golangci-lint"; \
-    mv "/tmp/golangci-lint-${GOLANGCI_LINT_VERSION}-linux-${ARCH}/golangci-lint" /usr/local/bin/golangci-lint; \
-    rm -rf "/tmp/${TARBALL}" "/tmp/golangci-lint-${GOLANGCI_LINT_VERSION}-linux-${ARCH}"
 COPY . .
 RUN --mount=type=cache,target=/root/.cache,id=rancher golangci-lint run
 RUN ./scripts/validate-kube-version
@@ -96,18 +97,11 @@ COPY --from=integration-test-build /dist/rancher-webhook-integration.test /ranch
 # ===============
 # Final Stage
 # ===============
-FROM registry.suse.com/bci/bci-micro:15.7@sha256:025dbeb8b24c6f6f61ef41b726393715a1cb3796091e16b1de3bf80e92447564
-
-ARG user=webhook
-
-RUN echo "$user:x:1000:1000::/home/$user:/bin/bash" >> /etc/passwd && \
-    echo "$user:x:1000:" >> /etc/group && \
-    mkdir /home/$user && \
-    chown -R $user:$user /home/$user
+FROM registry.suse.com/bci/bci-nano:15.7@sha256:d1be13bb0d62a65c42d890e1123cb8542ac5dafead62b31e92e5b28456c72827
 
 # Copy the compiled binary from the webhook-build stage
 COPY --from=webhook-build /dist/webhook /usr/bin/
 
-USER $user
+USER 1000
 
 CMD ["webhook"]
