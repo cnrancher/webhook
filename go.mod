@@ -3,6 +3,7 @@ module github.com/rancher/webhook
 go 1.27.5
 
 replace (
+	github.com/rancher/rancher/pkg/apis => github.com/cnrancher/pandaria/pkg/apis v0.0.0-20261221030034-c7027b589257
 	k8s.io/apiextensions-apiserver => k8s.io/apiextensions-apiserver v0.37.3
 	k8s.io/cli-runtime => k8s.io/cli-runtime v0.37.3
 	k8s.io/client-go => k8s.io/client-go v0.37.3
@@ -72,6 +73,9 @@ require (
 	github.com/blang/semver/v4 v4.0.0 // indirect
 	github.com/cenkalti/backoff/v5 v5.0.3 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
+	github.com/cnrancher/ack-operator v0.0.5-0.20260831060133-527ad8351dfd // indirect
+	github.com/cnrancher/cce-operator v0.10.1-beta.1.0.20260902082431-9482e2f258d9 // indirect
+	github.com/cnrancher/tke-operator v0.0.0-20260902081730-108ee6f4b407 // indirect
 	github.com/davecgh/go-spew v1.1.2-0.20180830191138-d8f796af33cc // indirect
 	github.com/distribution/reference v0.6.0 // indirect
 	github.com/emicklei/go-restful/v3 v3.13.0 // indirect
@@ -99,7 +103,7 @@ require (
 	github.com/google/uuid v1.6.0 // indirect
 	github.com/grpc-ecosystem/grpc-gateway/v2 v2.30.0 // indirect
 	github.com/inconshreveable/mousetrap v1.1.0 // indirect
-	github.com/json-iterator/go v1.1.12 // indirect
+	github.com/json-iterator/go v1.1.13-0.20220915233716-71ac16282d12 // indirect
 	github.com/modern-go/concurrent v0.0.0-20180306012644-bacd9c7ef1dd // indirect
 	github.com/modern-go/reflect2 v1.0.3-0.20250322232337-35a7c28c31ee // indirect
 	github.com/munnerz/goautoneg v0.0.0-20191010083416-a7dc8b61c822 // indirect

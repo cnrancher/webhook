@@ -19,10 +19,16 @@ ARG VERSION
 ARG COMMIT
 ARG LINKFLAGS="-extldflags -static -s"
 ARG LDFLAGS="-X main.Version=${VERSION} -X main.GitCommit=${COMMIT} ${LINKFLAGS}"
+ARG GOPRIVATE
+ARG RD_ONLY_GH_TOKEN
 
 # Download dependencies
 COPY go.mod go.sum ./
-RUN --mount=type=cache,target=/root/.cache,id=rancher go mod download
+RUN --mount=type=secret,id=token \
+    TOKEN=$(cat /run/secrets/token 2>/dev/null); \
+    TOKEN=${TOKEN:-${RD_ONLY_GH_TOKEN}} && \
+    git config --global url."https://${TOKEN}:x-oauth-basic@github.com/".insteadOf "https://github.com/" && \
+    GOPRIVATE=${GOPRIVATE} go mod download
 
 # ===============
 # Webhook Binary Build Stage
@@ -33,7 +39,7 @@ RUN --mount=type=cache,target=/root/.cache,id=rancher go mod download
 # test/validate stages rely on.
 # ===============
 FROM --platform=$BUILDPLATFORM registry.suse.com/rancher/appco-go:1.27.5 AS webhook-build
-ENV GOMODCACHE=/root/.cache/go/modcache
+ENV GOMODCACHE=/go/pkg/mod
 ENV GOCACHE=/root/.cache/go/cache
 ENV CGO_ENABLED=0
 WORKDIR /src
@@ -43,12 +49,12 @@ ARG LINKFLAGS="-extldflags -static -s"
 ARG LDFLAGS="-X main.Version=${VERSION} -X main.GitCommit=${COMMIT} ${LINKFLAGS}"
 ARG TARGETOS
 ARG TARGETARCH
-# Download dependencies and build the webhook binary
+COPY --from=build /root/.cache/go/modcache /go/pkg/mod
 COPY go.mod go.sum ./
-RUN --mount=type=cache,target=/root/.cache,id=rancher go mod download
 COPY pkg/ pkg/
 COPY main.go ./
-RUN --mount=type=cache,target=/root/.cache,id=rancher GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -ldflags "${LDFLAGS}" -o /dist/webhook .
+RUN --mount=type=cache,target=/root/.cache/go/cache,id=rancher \
+    GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -ldflags "${LDFLAGS}" -o /dist/webhook .
 
 # ===============
 # Binary Stage (for extracting the main binary)
